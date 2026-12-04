@@ -1,6 +1,5 @@
 import argparse
 from pathlib import Path
-from typing import Any
 
 import joblib
 import pandas as pd
@@ -33,7 +32,7 @@ from src.data import (
 def build_pipeline(
     model_type: str,
     dataset_version: str,
-    model_params: dict[str, Any],
+    model_params: dict,
     random_state: int,
 ) -> Pipeline:
     num_features = list(RAW_NUM_FEATURES)
@@ -41,23 +40,19 @@ def build_pipeline(
         num_features += V2_EXTRA_NUM_FEATURES
 
     num_pipe = Pipeline(
-        steps=[
+        [
             ("imputer", SimpleImputer(strategy="median")),
             ("scaler", StandardScaler()),
         ]
     )
     cat_pipe = Pipeline(
-        steps=[
+        [
             ("imputer", SimpleImputer(strategy="most_frequent")),
             ("encoder", OneHotEncoder(handle_unknown="ignore", sparse_output=False)),
         ]
     )
     preprocessor = ColumnTransformer(
-        transformers=[
-            ("num", num_pipe, num_features),
-            ("cat", cat_pipe, RAW_CAT_FEATURES),
-        ],
-        remainder="drop",
+        [("num", num_pipe, num_features), ("cat", cat_pipe, RAW_CAT_FEATURES)]
     )
 
     if model_type == "logreg":
@@ -67,12 +62,12 @@ def build_pipeline(
     else:
         raise ValueError(f"Неизвестный тип модели: {model_type}")
 
-    steps: list[tuple[str, Any]] = []
+    steps = []
     if dataset_version == "v2":
         steps.append(("features", FunctionTransformer(add_features, validate=False)))
     steps.append(("preprocess", preprocessor))
     steps.append(("model", model))
-    return Pipeline(steps=steps)
+    return Pipeline(steps)
 
 
 def evaluate_model(
@@ -92,16 +87,6 @@ def evaluate_model(
     }
 
 
-def load_splits_from_clearml(project: str, name: str, version_key: str) -> tuple[Path, str]:
-    dataset = Dataset.get(
-        dataset_project=project,
-        dataset_name=name,
-        dataset_version=DATASET_VERSIONS[version_key],
-        alias=f"{name}-{version_key}",
-    )
-    return Path(dataset.get_local_copy()), dataset.id
-
-
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", default=None)
@@ -119,11 +104,11 @@ def main() -> None:
     model_type = args.model_type or cfg.train.model_type
 
     if model_type == "logreg":
-        model_params = dict(cfg.train.logreg_params)
+        model_params = cfg.train.logreg_params
     elif args.tuned:
-        model_params = dict(cfg.train.hgb_tuned_params)
+        model_params = cfg.train.hgb_tuned_params
     else:
-        model_params = dict(cfg.train.hgb_params)
+        model_params = cfg.train.hgb_params
 
     suffix = "-tuned" if (model_type == "hgb" and args.tuned) else ""
     task_name = args.task_name or f"{model_type}{suffix}-{dataset_version}"
@@ -135,22 +120,25 @@ def main() -> None:
         reuse_last_task_id=False,
     )
 
-    data_dir, dataset_id = load_splits_from_clearml(
-        project=cfg.project.clearml_project,
-        name=cfg.project.dataset_name,
-        version_key=dataset_version,
+    dataset = Dataset.get(
+        dataset_project=cfg.project.clearml_project,
+        dataset_name=cfg.project.dataset_name,
+        dataset_version=DATASET_VERSIONS[dataset_version],
+        alias=f"{cfg.project.dataset_name}-{dataset_version}",
     )
+    data_dir = Path(dataset.get_local_copy())
 
-    run_params = {
-        "dataset_version": dataset_version,
-        "dataset_id": dataset_id,
-        "model_type": model_type,
-        "tuned": args.tuned,
-        "random_state": cfg.project.random_state,
-        "threshold": cfg.inference.threshold,
-        "model_params": model_params,
-    }
-    task.connect(run_params)
+    task.connect(
+        {
+            "dataset_version": dataset_version,
+            "dataset_id": dataset.id,
+            "model_type": model_type,
+            "tuned": args.tuned,
+            "random_state": cfg.project.random_state,
+            "threshold": cfg.inference.threshold,
+            "model_params": model_params,
+        }
+    )
 
     train_df = pd.read_csv(data_dir / "train.csv")
     val_df = pd.read_csv(data_dir / "val.csv")
@@ -187,9 +175,6 @@ def main() -> None:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         joblib.dump(pipeline, out_path)
         model_sha = sha256_file(out_path)
-        size_kb = round(out_path.stat().st_size / 1024, 1)
-        logger.report_single_value(name="model_size_kb", value=size_kb)
-        task.upload_artifact(name="model_joblib", artifact_object=str(out_path))
 
         output_model = OutputModel(task=task, framework="scikit-learn")
         output_model.update_weights(weights_filename=str(out_path), auto_delete_file=False)

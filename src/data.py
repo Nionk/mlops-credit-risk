@@ -32,18 +32,11 @@ V2_EXTRA_NUM_FEATURES = [
     "age_minus_cred_hist",
 ]
 
-DATASET_VERSIONS = {
-    "v1": "1.0.0",
-    "v2": "2.0.0",
-}
+DATASET_VERSIONS = {"v1": "1.0.0", "v2": "2.0.0"}
 
 
 def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(65536), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def add_features(df: pd.DataFrame) -> pd.DataFrame:
@@ -81,11 +74,7 @@ def split_dataset(
         stratify=train_val[target_col],
         random_state=random_state,
     )
-    return (
-        train.reset_index(drop=True),
-        val.reset_index(drop=True),
-        test.reset_index(drop=True),
-    )
+    return train.reset_index(drop=True), val.reset_index(drop=True), test.reset_index(drop=True)
 
 
 def save_splits(
