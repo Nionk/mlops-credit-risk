@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.python-version
+
+.env
+clearml.conf
+
+# локальные данные и артефакты
+data/
+artifacts/
+*.csv
+*.joblib
+*.pkl
+
+# тесты
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+junit.xml
+htmlcov/
+
+# остальное
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
