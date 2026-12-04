@@ -1,0 +1,29 @@
+project:
+  clearml_project: "mlops-credit-risk"
+  dataset_name: "credit-risk-dataset"
+  random_state: 42
+
+train:
+  raw_data_path: "data/raw/credit_risk_dataset.csv"
+  processed_dir: "data/processed"
+  target_col: "loan_status"
+  test_size: 0.2
+  val_size: 0.2
+  dataset_version: "v1"
+  model_type: "logreg"
+  model_output_path: "artifacts/model.joblib"
+  logreg_params:
+    C: 1.0
+    max_iter: 500
+  hgb_params:
+    max_iter: 200
+    learning_rate: 0.05
+    max_depth: 6
+    min_samples_leaf: 20
+
+inference:
+  threshold: 0.5
+  host: "0.0.0.0"
+  port: 8000
+  model_url: ""
+  model_sha256: ""
