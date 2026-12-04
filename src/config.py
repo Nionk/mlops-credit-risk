@@ -3,8 +3,15 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from clearml import Task
 from pydantic import BaseModel, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ENV_CONFIG = SettingsConfigDict(
+    env_file=".env",
+    env_file_encoding="utf-8",
+    extra="ignore",
+)
 
 
 class ProjectConfig(BaseModel):
@@ -24,6 +31,7 @@ class TrainConfig(BaseModel):
     model_output_path: str
     logreg_params: dict[str, Any] = Field(default_factory=dict)
     hgb_params: dict[str, Any] = Field(default_factory=dict)
+    hgb_tuned_params: dict[str, Any] = Field(default_factory=dict)
 
 
 class InferenceConfig(BaseModel):
@@ -41,11 +49,7 @@ class AppConfig(BaseModel):
 
 
 class InferenceSettings(BaseSettings):
-    model_config = SettingsConfigDict(
-        env_file=".env",
-        env_file_encoding="utf-8",
-        extra="ignore",
-    )
+    model_config = ENV_CONFIG
 
     config_path: str = Field(default="configs/config.yaml", min_length=1)
     model_path: str = Field(min_length=1)
@@ -53,11 +57,7 @@ class InferenceSettings(BaseSettings):
 
 
 class ClearMLSettings(BaseSettings):
-    model_config = SettingsConfigDict(
-        env_file=".env",
-        env_file_encoding="utf-8",
-        extra="ignore",
-    )
+    model_config = ENV_CONFIG
 
     clearml_web_host: str = Field(min_length=1)
     clearml_api_host: str = Field(min_length=1)
@@ -73,3 +73,15 @@ def load_config(path: str | Path | None = None) -> AppConfig:
     with config_path.open("r", encoding="utf-8") as f:
         raw = yaml.safe_load(f)
     return AppConfig.model_validate(raw)
+
+
+def configure_clearml() -> ClearMLSettings:
+    settings = ClearMLSettings()
+    Task.set_credentials(
+        api_host=settings.clearml_api_host,
+        web_host=settings.clearml_web_host,
+        files_host=settings.clearml_files_host,
+        key=settings.clearml_api_access_key.get_secret_value(),
+        secret=settings.clearml_api_secret_key.get_secret_value(),
+    )
+    return settings

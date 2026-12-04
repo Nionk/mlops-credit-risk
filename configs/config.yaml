@@ -20,6 +20,12 @@ train:
     learning_rate: 0.05
     max_depth: 6
     min_samples_leaf: 20
+  hgb_tuned_params:
+    max_iter: 300
+    learning_rate: 0.05
+    max_depth: 8
+    min_samples_leaf: 20
+    l2_regularization: 1.0
 
 inference:
   threshold: 0.5
