@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags:
+      - "v*"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Lint, Format & Tests
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Poetry 2.5.1
+        run: pip install --no-cache-dir poetry==2.5.1
+
+      - name: Install dependencies
+        run: poetry install --no-interaction --no-ansi
+
+      - name: Lint (ruff check)
+        run: poetry run ruff check .
+
+      - name: Format check (ruff format)
+        run: poetry run ruff format --check .
+
+      - name: Run tests with coverage
+        run: >
+          poetry run pytest -v
+          --cov=src
+          --cov-report=term-missing
+          --cov-report=xml:coverage.xml
+          --junitxml=junit.xml
+          --cov-fail-under=50
+
+      - name: Upload test and coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-and-coverage-reports
+          path: |
+            junit.xml
+            coverage.xml
+
+  docker:
+    name: Build & Smoke Test Docker Image
+    runs-on: ubuntu-24.04
+    needs: quality
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: |
+          IMAGE_TAG="credit-risk-api:${GITHUB_SHA}"
+          docker build -t "$IMAGE_TAG" .
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            docker tag "$IMAGE_TAG" "credit-risk-api:${GITHUB_REF_NAME}"
+          fi
+          docker images "credit-risk-api"
+
+      - name: Run container and smoke test
+        run: |
+          IMAGE_TAG="credit-risk-api:${GITHUB_SHA}"
+          docker run -d --name credit-risk-ci -p 8000:8000 "$IMAGE_TAG"
+
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8000/health; then
+              echo ""
+              break
+            fi
+            if [ "$i" -eq 20 ]; then
+              docker logs credit-risk-ci
+              exit 1
+            fi
+            sleep 1
+          done
+
+          curl -fsS -X POST http://127.0.0.1:8000/predict \
+            -H "Content-Type: application/json" \
+            -d '{
+              "person_age": 32,
+              "person_income": 75000,
+              "person_home_ownership": "MORTGAGE",
+              "person_emp_length": 6.0,
+              "loan_intent": "EDUCATION",
+              "loan_grade": "A",
+              "loan_amnt": 8000,
+              "loan_int_rate": 7.5,
+              "loan_percent_income": 0.11,
+              "cb_person_default_on_file": "N",
+              "cb_person_cred_hist_length": 8
+            }'
+          echo ""
+
+      - name: Remove temporary container
+        if: always()
+        run: docker rm -f credit-risk-ci || true
