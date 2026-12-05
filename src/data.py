@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import requests
 from clearml import Dataset
 from sklearn.model_selection import train_test_split
 
@@ -37,6 +38,20 @@ DATASET_VERSIONS = {"v1": "1.0.0", "v2": "2.0.0"}
 
 def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def download_model(url: str, expected_sha256: str, output_path: Path) -> Path:
+    if not url:
+        raise ValueError("В configs/config.yaml не указан inference.model_url")
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    response = requests.get(url, timeout=60)
+    response.raise_for_status()
+    output_path.write_bytes(response.content)
+    actual_sha = sha256_file(output_path)
+    if expected_sha256 and actual_sha != expected_sha256:
+        output_path.unlink(missing_ok=True)
+        raise ValueError(f"SHA256 модели не совпадает: {actual_sha} != {expected_sha256}")
+    return output_path
 
 
 def add_features(df: pd.DataFrame) -> pd.DataFrame:
@@ -119,9 +134,15 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", default=None)
     parser.add_argument("--no-upload", action="store_true")
+    parser.add_argument("--download-model", action="store_true")
     args = parser.parse_args()
 
     cfg = load_config(args.config)
+    if args.download_model:
+        out = Path(cfg.train.model_output_path)
+        download_model(cfg.inference.model_url, cfg.inference.model_sha256, out)
+        print(f"Downloaded model: {out} (sha256={sha256_file(out)})")
+        return
     raw_path = Path(cfg.train.raw_data_path)
     if not raw_path.exists():
         raise FileNotFoundError(f"Исходный датасет не найден: {raw_path}")
