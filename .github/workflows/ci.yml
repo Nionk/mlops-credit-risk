@@ -15,16 +15,16 @@ concurrency:
 jobs:
   quality:
     name: Lint, Format & Tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.12.7
+      - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12.7"
+          python-version: "3.12"
 
       - name: Install Poetry 2.5.1
         run: pip install --no-cache-dir poetry==2.5.1
@@ -58,7 +58,7 @@ jobs:
 
   docker:
     name: Build & Smoke Test Docker Image
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: quality
 
     steps:
